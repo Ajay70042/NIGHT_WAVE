@@ -92,16 +92,35 @@ export async function checkUserStatus() {
 }
 
 export async function connectUserAccount(headersOrCookie) {
-  const res = await fetch(`${BASE}/user/connect`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ headers: headersOrCookie }),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.detail || "Failed to connect YouTube Music account");
+  let lastErr = null;
+  for (let i = 0; i <= 3; i++) {
+    try {
+      const res = await fetch(`${BASE}/user/connect`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ headers: headersOrCookie }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || `Server returned status ${res.status}`);
+      }
+      return data;
+    } catch (err) {
+      lastErr = err;
+      const isNetworkErr = err instanceof TypeError || /failed to fetch/i.test(err?.message || "");
+      if (isNetworkErr && i < 3) {
+        await delay(600 * (i + 1));
+        continue;
+      }
+      if (isNetworkErr) {
+        throw new Error(
+          `Cannot reach local music engine (${BASE}). Make sure Murgichor's background engine is running and try again.`
+        );
+      }
+      throw err;
+    }
   }
-  return data;
+  throw lastErr;
 }
 
 export async function disconnectUserAccount() {

@@ -286,6 +286,11 @@ export const usePlayer = create((set, get) => ({
 
     // Real audio stream setup
     if (globalAudio) {
+      _audioRetryCount = 0;
+      if (_audioRetryTimer) {
+        clearTimeout(_audioRetryTimer);
+        _audioRetryTimer = 0;
+      }
       try {
         let streamSrc = "";
         if (!String(targetId).startsWith("t") || targetTrack.raw) {
@@ -649,8 +654,11 @@ export const usePlayer = create((set, get) => ({
             currentId: candidate.id,
             duration: candidate.duration || 200,
           });
+          prefetchStream(candidate.id);
           get().loadRelatedMusic(candidate.id, true);
         }
+      } else if (!String(cur).startsWith("t")) {
+        prefetchStream(cur);
       }
 
       // 5. Trending / Charts
@@ -658,6 +666,7 @@ export const usePlayer = create((set, get) => ({
       if (Array.isArray(charts) && charts.length > 0) {
         const regCharts = registerTracks(charts);
         set({ trendingTracks: regCharts });
+        if (regCharts[0]?.id) prefetchStream(regCharts[0].id);
       }
 
       // 6. Home Shelves
@@ -668,6 +677,8 @@ export const usePlayer = create((set, get) => ({
           if (Array.isArray(sh.items)) registerTracks(sh.items);
         });
         set({ homeShelves: home.shelves });
+        const firstHomeTrack = home.shelves.find((sh) => sh.tracks?.length)?.tracks?.[0];
+        if (firstHomeTrack?.id) prefetchStream(firstHomeTrack.id);
       }
     } catch (err) {
       console.warn("Backend sync notice:", err);
@@ -676,6 +687,9 @@ export const usePlayer = create((set, get) => ({
 }));
 
 // Setup global audio listeners + 90-120Hz rAF time sync when playing
+let _audioRetryCount = 0;
+let _audioRetryTimer = 0;
+
 if (globalAudio) {
   let rafId = 0;
   const syncLoop = () => {
@@ -695,6 +709,39 @@ if (globalAudio) {
   globalAudio.addEventListener("play", () => {
     ensureBeatAnalyser(globalAudio, usePlayer.getState);
     if (!rafId) rafId = requestAnimationFrame(syncLoop);
+  });
+
+  globalAudio.addEventListener("playing", () => {
+    _audioRetryCount = 0;
+    if (_audioRetryTimer) {
+      clearTimeout(_audioRetryTimer);
+      _audioRetryTimer = 0;
+    }
+  });
+
+  globalAudio.addEventListener("canplay", () => {
+    if (usePlayer.getState().playing && globalAudio.paused) {
+      globalAudio.play().catch(() => {});
+    }
+  });
+
+  globalAudio.addEventListener("error", () => {
+    const state = usePlayer.getState();
+    const id = state.currentId;
+    if (!state.playing || !id || String(id).startsWith("t")) return;
+    if (_audioRetryCount >= 4) return;
+    _audioRetryCount += 1;
+    const delayMs = 700 * _audioRetryCount;
+    if (_audioRetryTimer) clearTimeout(_audioRetryTimer);
+    _audioRetryTimer = setTimeout(() => {
+      const latest = usePlayer.getState();
+      if (!latest.playing || latest.currentId !== id) return;
+      const retrySrc = `${getAudioStreamUrl(id)}&retry=${_audioRetryCount}`;
+      globalAudio.src = retrySrc;
+      globalAudio.load();
+      globalAudio.volume = latest.muted ? 0 : latest.volume;
+      globalAudio.play().catch(() => {});
+    }, delayMs);
   });
 
   globalAudio.addEventListener("pause", () => {

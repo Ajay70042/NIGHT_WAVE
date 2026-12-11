@@ -1,6 +1,6 @@
 import React from "react";
-import { Link, useNavigate } from "../lib/router";
-import { albums, tracks, usePlayer, albumOf } from "../lib/music";
+import { Link } from "../lib/router";
+import { usePlayer, albumOf } from "../lib/music";
 import { AlbumCard, Section, TrackRow } from "../components/sonara/ui";
 import { FeaturedHero } from "../components/sonara/FeaturedHero";
 
@@ -12,13 +12,11 @@ function greeting() {
 export function HomePage() {
   const play = usePlayer((s) => s.play);
   const setQueue = usePlayer((s) => s.setQueue);
-  const playPlaylist = usePlayer((s) => s.playPlaylist);
   const user = usePlayer((s) => s.userProfile);
   const historyTracks = usePlayer((s) => s.historyTracks);
   const trendingTracks = usePlayer((s) => s.trendingTracks);
   const likedTracks = usePlayer((s) => s.likedTracks);
-  const userPlaylists = usePlayer((s) => s.userPlaylists);
-  const navigate = useNavigate();
+  const homeShelves = usePlayer((s) => s.homeShelves);
 
   // Play an album or collection of tracks
   const playTrackList = (trackList) => {
@@ -27,6 +25,15 @@ export function HomePage() {
       setQueue(trackList.slice(1).map((t) => t.id));
     }
   };
+
+  // Speed dial from YouTube Music home shelves (fallback to quick picks / listen again / history)
+  const speedDialShelf =
+    homeShelves.find((sh) => /speed\s*dial/i.test(sh.title || "")) ||
+    homeShelves.find((sh) => /quick\s*picks|listen\s*again/i.test(sh.title || "")) ||
+    homeShelves[0];
+  const speedDialTracks =
+    (speedDialShelf?.tracks?.length ? speedDialShelf.tracks : null) ||
+    (historyTracks.length > 0 ? historyTracks : trendingTracks.length > 0 ? trendingTracks : likedTracks);
 
   // Recent items from YouTube Music history
   const recentTracks = historyTracks.length > 0 ? historyTracks.slice(0, 10) : likedTracks.slice(0, 8);
@@ -54,51 +61,55 @@ export function HomePage() {
         }}
       />
 
-      {/* Your Playlists */}
-      {userPlaylists.length > 0 && (
+      {/* Speed dial from YouTube Music */}
+      {speedDialTracks.length > 0 && (
         <Section
-          title="Your Playlists"
-          action={
-            <Link
-              to="/library"
-              search={{ tab: "playlists" }}
-              className="text-xs text-muted-foreground hover:text-foreground transition"
-            >
-              See all ({userPlaylists.length})
-            </Link>
+          title="Speed dial"
+          sub={
+            speedDialShelf?.title && !/speed\s*dial/i.test(speedDialShelf.title)
+              ? `${speedDialShelf.title} · YouTube Music`
+              : "From YouTube Music"
           }
         >
-          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-5 group-data-[layout=wide]:xl:grid-cols-8">
-            {userPlaylists.slice(0, 6).map((p) => (
-              <div
-                key={p.id}
-                onClick={() => navigate({ to: "/library", search: { tab: "playlists", id: p.id } })}
-                className="group cursor-pointer"
-              >
-                <div className="relative overflow-hidden rounded-xl shadow-art aspect-square bg-card">
-                  <img
-                    src={p.cover}
-                    alt=""
-                    className="size-full object-cover transition duration-700 group-hover:scale-105"
-                  />
-                  <div className="absolute inset-0 card-scrim opacity-0 transition group-hover:opacity-100 flex items-end justify-end p-2.5">
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        playPlaylist(p.id);
-                      }}
-                      className="play-btn size-9 rounded-full grid place-items-center"
-                    >
-                      <span className="text-xs">▶</span>
-                    </button>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 gap-5 group-data-[layout=wide]:xl:grid-cols-8">
+            {speedDialTracks.slice(0, 12).map((t, i) => {
+              const alb = albumOf(t);
+              return (
+                <div
+                  key={(t.id || i) + "_sd"}
+                  onClick={() => {
+                    play(t.id);
+                    const rest = speedDialTracks.filter((x) => x.id !== t.id).map((x) => x.id);
+                    if (rest.length > 0) setQueue(rest);
+                  }}
+                  className="group cursor-pointer"
+                >
+                  <div className="relative overflow-hidden rounded-xl shadow-art aspect-square bg-card">
+                    <img
+                      src={t.cover || alb.cover}
+                      alt=""
+                      className="size-full object-cover transition duration-700 group-hover:scale-105"
+                    />
+                    <div className="absolute inset-0 card-scrim opacity-0 transition group-hover:opacity-100 flex items-end justify-end p-2.5">
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          play(t.id);
+                          const rest = speedDialTracks.filter((x) => x.id !== t.id).map((x) => x.id);
+                          if (rest.length > 0) setQueue(rest);
+                        }}
+                        aria-label={`Play ${t.title}`}
+                        className="play-btn size-9 rounded-full grid place-items-center"
+                      >
+                        <span className="text-xs">▶</span>
+                      </button>
+                    </div>
                   </div>
+                  <p className="mt-2.5 text-sm truncate font-medium">{t.title}</p>
+                  <p className="text-xs text-muted-foreground truncate">{t.artist}</p>
                 </div>
-                <p className="mt-3 text-sm truncate font-medium">{p.name}</p>
-                <p className="text-xs text-muted-foreground truncate">
-                  {p.count || p.ids?.length || 0} songs
-                </p>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </Section>
       )}

@@ -86,7 +86,7 @@ export function LyricsPage() {
         className="lyrics-veil pointer-events-none absolute inset-0"
       />
 
-      <div className="relative mx-auto grid h-full max-w-6xl items-center md:grid-cols-[340px_1fr] gap-16 px-10">
+      <div className="relative mx-auto grid h-full max-w-[1400px] items-center md:grid-cols-[320px_1fr] gap-10 px-8">
         {/* Left: Album Art + Song Name (scales bigger when idle) + Playbar (hides when idle) */}
         <div className="hidden md:flex flex-col justify-center self-center py-6">
           <motion.div
@@ -115,8 +115,8 @@ export function LyricsPage() {
           </motion.div>
         </div>
 
-        {/* Right: Lyrics (shifted a bit further right, always visible even when idle) */}
-        <div className="lyrics-mask h-screen overflow-y-auto scrollbar-none py-[40vh] pl-6 pr-10 md:pl-20 md:pr-12">
+        {/* Right: Lyrics (uses full right-side space, always visible even when idle) */}
+        <div className="lyrics-mask h-screen overflow-y-auto scrollbar-none py-[40vh] pl-4 pr-6 md:pl-8 md:pr-8">
           {!hasLyrics ? (
             <div className="py-12 text-muted-foreground font-display text-2xl">
               {t ? "No synced lyrics available for this track." : "Play a song to view lyrics."}
@@ -140,15 +140,16 @@ export function LyricsPage() {
                     }
                   }}
                   animate={{
-                    opacity: d === 0 ? 1 : d === 1 ? 0.45 : 0.18,
-                    scale: d === 0 ? 1.06 : d === 1 ? 0.95 : 0.9,
+                    opacity: d === 0 ? 1 : d === 1 ? 0.45 : 0.2,
+                    scale: d === 0 ? 1.24 : d === 1 ? 0.88 : 0.8,
+                    filter: d === 0 ? "blur(0px)" : d === 1 ? "blur(1.5px)" : "blur(3px)",
                   }}
                   transition={{
                     default: { duration: 0.22, ease: [0.22, 1, 0.36, 1] },
                     scale: { type: "spring", stiffness: 260, damping: 24 },
                   }}
-                  style={{ willChange: "transform, opacity" }}
-                  className="lyric-line block w-full origin-left py-3 text-left font-display text-3xl md:text-5xl leading-tight cursor-pointer hover:opacity-90"
+                  style={{ willChange: "transform, opacity, filter" }}
+                  className="lyric-line block w-[80%] origin-left py-3.5 text-left font-display font-bold text-2xl md:text-4xl leading-tight whitespace-normal break-words cursor-pointer hover:opacity-90"
                 >
                   <span className="relative block">
                     <span className="block text-muted-foreground">{l}</span>

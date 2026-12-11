@@ -1,6 +1,13 @@
 import React, { useState } from "react";
+import { RotateCcw } from "lucide-react";
 import { usePlayer } from "../lib/music";
 import { connectUserAccount, disconnectUserAccount } from "../lib/api";
+import {
+  formatShortcut,
+  LYRICS_COLOR_PRESETS,
+  SHORTCUT_LABELS,
+  useSettings,
+} from "../lib/settings";
 
 const opts = [
   ["Crossfade between songs", "Blend the end of one track into the next"],
@@ -21,6 +28,17 @@ export function SettingsPage() {
   const [showConnectModal, setShowConnectModal] = useState(false);
   const [headersInput, setHeadersInput] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
+  const [recordingId, setRecordingId] = useState(null);
+
+  const {
+    floatingLyricsColor,
+    floatingLyricsCustomColor,
+    shortcuts,
+    setFloatingLyricsColor,
+    setFloatingLyricsCustomColor,
+    setShortcut,
+    resetShortcuts,
+  } = useSettings();
 
   const handleGoogleLogin = async () => {
     setErrorMsg("");
@@ -237,6 +255,119 @@ export function SettingsPage() {
             </button>
           </div>
         ))}
+      </div>
+
+      {/* Floating Lyrics Color */}
+      <p className="label mt-8">Floating Lyrics</p>
+      <div className="surface mt-3 rounded-2xl p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <p className="text-sm font-medium">Active Lyric Color</p>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Choose Rainbow, a preset color, or pick your own custom color
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {LYRICS_COLOR_PRESETS.map((p) => {
+              const active = floatingLyricsColor === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setFloatingLyricsColor(p.id)}
+                  title={p.label}
+                  className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs transition cursor-pointer ${
+                    active
+                      ? "border-primary bg-primary/15 text-foreground font-medium"
+                      : "border-hairline text-muted-foreground hover:text-foreground hover:bg-secondary/60"
+                  }`}
+                >
+                  <span
+                    className="size-3.5 rounded-full ring-1 ring-white/20 shrink-0"
+                    style={{ background: p.swatch }}
+                  />
+                  {p.label}
+                </button>
+              );
+            })}
+            <label
+              title="Custom color"
+              className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs transition cursor-pointer ${
+                floatingLyricsColor === "custom"
+                  ? "border-primary bg-primary/15 text-foreground font-medium"
+                  : "border-hairline text-muted-foreground hover:text-foreground hover:bg-secondary/60"
+              }`}
+            >
+              <input
+                type="color"
+                value={floatingLyricsCustomColor}
+                onChange={(e) => setFloatingLyricsCustomColor(e.target.value)}
+                className="size-4 cursor-pointer rounded-full border-0 bg-transparent p-0"
+              />
+              Custom
+            </label>
+          </div>
+        </div>
+      </div>
+
+      {/* Keyboard Shortcuts */}
+      <div className="mt-8 flex items-center justify-between">
+        <p className="label">Keyboard Shortcuts</p>
+        <button
+          type="button"
+          onClick={() => {
+            setRecordingId(null);
+            resetShortcuts();
+          }}
+          className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition cursor-pointer"
+        >
+          <RotateCcw className="size-3.5" />
+          Reset defaults
+        </button>
+      </div>
+      <div className="surface mt-3 rounded-2xl divide-y divide-hairline">
+        {SHORTCUT_LABELS.map(({ id, label, desc }) => {
+          const isRecording = recordingId === id;
+          return (
+            <div key={id} className="flex items-center justify-between gap-6 p-4 px-5">
+              <div>
+                <p className="text-sm font-medium">{label}</p>
+                <p className="text-xs text-muted-foreground mt-0.5">{desc}</p>
+              </div>
+              <button
+                type="button"
+                data-shortcut-capture="true"
+                onClick={() => setRecordingId(isRecording ? null : id)}
+                onBlur={() => {
+                  if (isRecording) setRecordingId(null);
+                }}
+                onKeyDown={(e) => {
+                  if (!isRecording) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (e.key === "Escape") {
+                    setRecordingId(null);
+                    return;
+                  }
+                  if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) return;
+                  const key = e.code === "Space" || e.key === " " ? "Space" : e.key;
+                  setShortcut(id, {
+                    key,
+                    ctrl: Boolean(e.ctrlKey || e.metaKey),
+                  });
+                  setRecordingId(null);
+                }}
+                className={`min-w-[110px] rounded-lg border px-3 py-1.5 text-xs font-mono transition cursor-pointer ${
+                  isRecording
+                    ? "border-primary bg-primary/15 text-primary animate-pulse"
+                    : "border-hairline bg-secondary/40 text-foreground hover:bg-secondary"
+                }`}
+              >
+                {isRecording ? "Press key..." : formatShortcut(shortcuts[id])}
+              </button>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ListOrdered, Maximize2, MicVocal } from "lucide-react";
 import { useNavigate } from "../../lib/router";
 import { albumOf, trackById, usePlayer } from "../../lib/music";
+import { matchesShortcut, useSettings } from "../../lib/settings";
 import { Cover } from "./ui";
 import { useFull } from "./FullPlayer";
 
@@ -24,14 +25,14 @@ export function ModeDock({ mode, visible = true }) {
     return () => document.removeEventListener("mousedown", onDown);
   }, [q]);
 
-  // L or Q shortcut toggles queue in Full Screen / Lyrics mode
+  // Queue shortcut toggles queue in Full Screen / Lyrics mode
   useEffect(() => {
     const onKey = (e) => {
       const tag = e.target?.tagName?.toLowerCase();
       const isTyping = tag === "input" || tag === "textarea" || tag === "select" || e.target?.isContentEditable;
-      if (isTyping || e.ctrlKey || e.metaKey || e.altKey) return;
-      const key = e.key.toLowerCase();
-      if (key === "l" || key === "q") {
+      if (isTyping || e.altKey) return;
+      const sc = useSettings.getState().shortcuts;
+      if (matchesShortcut(e, sc.toggleQueue) || (!e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "l")) {
         e.preventDefault();
         setQ((v) => !v);
       }

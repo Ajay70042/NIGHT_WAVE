@@ -4,6 +4,7 @@ import { Pause, Play, SkipForward, X } from "lucide-react";
 import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
 import { albumOf, trackById, usePlayer } from "../../lib/music";
+import { LYRICS_COLOR_PRESETS, useSettings } from "../../lib/settings";
 import { Cover } from "./ui";
 
 export const useMini = create((set) => ({
@@ -48,12 +49,33 @@ function getSyncedLyrics(currentLyrics, activeTime, duration) {
   return { lines, idx };
 }
 
+function getActiveLyricStyle(colorId, customColor) {
+  if (!colorId || colorId === "rainbow") {
+    return {
+      backgroundImage:
+        "linear-gradient(90deg, #ff5e8a, #ffb84d, #5ef29c, #4dc3ff, #b975ff, #ff5e8a)",
+      backgroundSize: "200% 100%",
+      WebkitBackgroundClip: "text",
+      backgroundClip: "text",
+      color: "transparent",
+      animation: "lyric-shift 5s linear infinite",
+      filter: "drop-shadow(0 2px 6px rgba(0, 0, 0, 0.92))",
+    };
+  }
+  const preset = LYRICS_COLOR_PRESETS.find((p) => p.id === colorId);
+  const hex = colorId === "custom" ? customColor || "#ff5e8a" : preset?.swatch || "#ffffff";
+  return {
+    color: hex,
+    textShadow: "0 2px 8px rgba(0, 0, 0, 0.95), 0 0 18px rgba(0, 0, 0, 0.8)",
+  };
+}
+
 function Card({ state, onToggle, onNext, onClose, onDragStart }) {
   const { size, setSize } = useMini();
   const [hover, setHover] = useState(false);
   const lineRefs = useRef([]);
 
-  const { title, artist, cover, currentId, activeTime, duration, playing, currentLyrics } = state;
+  const { title, artist, cover, currentId, activeTime, duration, playing, currentLyrics, lyricsColor, lyricsCustomColor } = state;
   const { lines, idx } = getSyncedLyrics(currentLyrics, activeTime, duration);
 
   useEffect(() => {
@@ -64,16 +86,7 @@ function Card({ state, onToggle, onNext, onClose, onDragStart }) {
 
   const z = SIZES[size];
   const show = hover;
-  const rainbowStyle = {
-    backgroundImage:
-      "linear-gradient(90deg, #ff5e8a, #ffb84d, #5ef29c, #4dc3ff, #b975ff, #ff5e8a)",
-    backgroundSize: "200% 100%",
-    WebkitBackgroundClip: "text",
-    backgroundClip: "text",
-    color: "transparent",
-    animation: "lyric-shift 5s linear infinite",
-    filter: "drop-shadow(0 2px 6px rgba(0, 0, 0, 0.92))",
-  };
+  const activeStyle = getActiveLyricStyle(lyricsColor, lyricsCustomColor);
   const sideStyle = {
     fontSize: z.next,
     color: "rgba(255, 255, 255, 0.95)",
@@ -139,7 +152,7 @@ function Card({ state, onToggle, onNext, onClose, onDragStart }) {
         }}
       >
         {lines.length === 0 ? (
-          <p className="font-display py-4 leading-snug" style={{ ...rainbowStyle, fontSize: z.line }}>
+          <p className="font-display py-4 leading-snug" style={{ ...activeStyle, fontSize: z.line }}>
             {title ? "No synced lyrics for this track" : "Play a track"}
           </p>
         ) : (
@@ -163,7 +176,7 @@ function Card({ state, onToggle, onNext, onClose, onDragStart }) {
                   className={`w-full leading-snug whitespace-normal break-words ${
                     isCur ? "font-display" : "font-medium"
                   }`}
-                  style={isCur ? { ...rainbowStyle, fontSize: z.line } : sideStyle}
+                  style={isCur ? { ...activeStyle, fontSize: z.line } : sideStyle}
                 >
                   {line}
                 </motion.p>
@@ -188,6 +201,8 @@ export function FloatingLyricsOverlay() {
     duration: 200,
     playing: false,
     currentLyrics: null,
+    lyricsColor: "rainbow",
+    lyricsCustomColor: "#ff5e8a",
   });
 
   useEffect(() => {
@@ -246,6 +261,8 @@ export function FloatingLyricsOverlay() {
 export function FloatingLyrics() {
   const open = useMini((s) => s.open);
   const size = useMini((s) => s.size);
+  const lyricsColor = useSettings((s) => s.floatingLyricsColor);
+  const lyricsCustomColor = useSettings((s) => s.floatingLyricsCustomColor);
   const { currentId, time, exactTime, duration, playing, toggle, next, currentLyrics } = usePlayer();
   const drag = useDragControls();
   const bounds = useRef(null);
@@ -253,6 +270,7 @@ export function FloatingLyrics() {
 
   const buildPayload = () => {
     const st = usePlayer.getState();
+    const cfg = useSettings.getState();
     const t = trackById(st.currentId);
     const a = albumOf(t);
     return {
@@ -265,6 +283,8 @@ export function FloatingLyrics() {
       duration: st.duration || t?.duration || 200,
       playing: st.playing,
       currentLyrics: st.currentLyrics,
+      lyricsColor: cfg.floatingLyricsColor,
+      lyricsCustomColor: cfg.floatingLyricsCustomColor,
     };
   };
 
@@ -302,12 +322,12 @@ export function FloatingLyrics() {
     };
   }, [isTauri]);
 
-  // Broadcast state to the floating window whenever lyrics/time/playback changes
+  // Broadcast state to the floating window whenever lyrics/time/playback/color changes
   useEffect(() => {
     if (!open || !isTauri) return;
     const invoke = getTauriInvoke();
     if (invoke) invoke("broadcast_lyrics_state", { payload: buildPayload() }).catch(() => {});
-  }, [open, isTauri, currentId, time, exactTime, duration, playing, currentLyrics]);
+  }, [open, isTauri, currentId, time, exactTime, duration, playing, currentLyrics, lyricsColor, lyricsCustomColor]);
 
   // In Tauri, the native always-on-top window handles rendering outside the app
   if (isTauri) return null;
@@ -325,6 +345,8 @@ export function FloatingLyrics() {
     duration: duration || t?.duration || 200,
     playing,
     currentLyrics,
+    lyricsColor,
+    lyricsCustomColor,
   };
 
   return (

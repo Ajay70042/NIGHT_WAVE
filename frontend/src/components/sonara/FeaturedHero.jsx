@@ -1,5 +1,5 @@
 import React from "react";
-import { AnimatePresence, motion, useMotionValue, useSpring, useTransform } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { Pause, Play, Shuffle } from "lucide-react";
 import { albumOf, fmt, trackById, tracks, usePlayer } from "../../lib/music";
 import { Dancer } from "./Dancer";
@@ -17,39 +17,25 @@ export function FeaturedHero({ onShuffle, onPlay }) {
   const title = cur ? cur.title : "Murgichor";
   const artist = cur ? cur.artist : "Connect & stream your YouTube Music";
   const words = title.split(" ");
-  const mx = useMotionValue(0), my = useMotionValue(0);
-  const rx = useSpring(useTransform(my, [-0.5, 0.5], [6, -6]), { stiffness: 120, damping: 16 });
-  const ry = useSpring(useTransform(mx, [-0.5, 0.5], [-8, 8]), { stiffness: 120, damping: 16 });
-  const glowX = useTransform(mx, [-0.5, 0.5], ["30%", "70%"]);
 
   return (
     <motion.section
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-      onMouseMove={(e) => {
-        const r = e.currentTarget.getBoundingClientRect();
-        mx.set((e.clientX - r.left) / r.width - 0.5);
-        my.set((e.clientY - r.top) / r.height - 0.5);
-      }}
-      onMouseLeave={() => {
-        mx.set(0);
-        my.set(0);
-      }}
       className="hero-stage hero-compact @container relative mt-6 overflow-hidden rounded-2xl"
     >
       <img src={feat.cover} alt="" className="hero-bg absolute inset-0 size-full object-cover" />
-      <motion.div className="hero-spot absolute inset-0" style={{ "--gx": glowX }} />
+      <div className="hero-spot absolute inset-0" />
       <div className="hero-grid absolute inset-0" />
 
-      <div className="relative flex flex-col gap-5 p-5 @lg:flex-row @lg:items-center @lg:gap-6 @lg:p-5">
-        <motion.div
+      <div className="relative flex flex-col gap-5 p-5 @lg:flex-row @lg:items-center @lg:gap-6 @lg:py-3.5 @lg:px-5">
+        <div
           onClick={() => cur && openFull(true)}
           role="button"
           aria-label="Open full screen player"
           title="Open full screen"
-          className="relative order-1 mx-auto aspect-square w-28 shrink-0 cursor-pointer @lg:mx-0 @lg:w-36"
-          style={{ rotateX: rx, rotateY: ry, transformPerspective: 900 }}
+          className="relative order-1 mx-auto aspect-square w-32 shrink-0 cursor-pointer @lg:mx-0 @lg:w-44"
         >
           <motion.div
             className={`vinyl-disc absolute inset-[6%] rounded-full ${
@@ -69,7 +55,7 @@ export function FeaturedHero({ onShuffle, onPlay }) {
             alt={`${feat.title} cover`}
             className="sleeve relative size-full rounded-xl object-cover"
           />
-        </motion.div>
+        </div>
 
         <div className="order-2 min-w-0 flex-1 @lg:pl-5 flex items-center justify-between gap-4">
           <div className="min-w-0 flex-1">

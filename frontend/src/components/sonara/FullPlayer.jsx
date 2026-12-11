@@ -1,11 +1,117 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { X, Heart } from "lucide-react";
 import { create } from "zustand";
 import { ImmControls } from "./ImmControls";
 import { ModeDock } from "./ModeDock";
 import { useIdleChrome } from "../../hooks/use-idle-chrome";
+import { useBeat } from "../../lib/audio";
 import { albumOf, trackById, usePlayer, getHighResArt } from "../../lib/music";
+
+function IdleWaves({ visible, playing }) {
+  const canvasRef = useRef(null);
+
+  useEffect(() => {
+    if (!visible) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    let raf = 0;
+    let phase = 0;
+    let smoothLevel = 0;
+    let beatPulse = 0;
+    let lastBeat = useBeat.getState().beat;
+
+    const resize = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(canvas.clientWidth * dpr);
+      canvas.height = Math.floor(canvas.clientHeight * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    window.addEventListener("resize", resize);
+
+    const draw = () => {
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      ctx.clearRect(0, 0, w, h);
+
+      const beatState = useBeat.getState();
+      if (playing && beatState.beat !== lastBeat) {
+        lastBeat = beatState.beat;
+        beatPulse = 1;
+      }
+      beatPulse *= 0.9;
+
+      const raw = playing ? Math.max(beatState.level || 0, 0.14) : 0.03;
+      smoothLevel += (raw - smoothLevel) * 0.15;
+      const energy = smoothLevel + beatPulse * 0.45;
+      phase += playing ? 0.028 + energy * 0.045 : 0.01;
+
+      const styles = getComputedStyle(canvas.closest(".fp-root") || document.documentElement);
+      const primary = styles.getPropertyValue("--primary").trim() || "#c084fc";
+      const accent = styles.getPropertyValue("--accent").trim() || "#38bdf8";
+
+      const waves = [
+        { amp: 24 + energy * 75, freq: 0.0055, speed: 0.9, alpha: 0.55, color: primary, yOff: 0.52 },
+        { amp: 20 + energy * 62, freq: 0.0085, speed: 1.35, alpha: 0.45, color: accent, yOff: 0.6 },
+        { amp: 16 + energy * 52, freq: 0.012, speed: 1.75, alpha: 0.35, color: "#ff7ac6", yOff: 0.67 },
+        { amp: 12 + energy * 40, freq: 0.016, speed: 2.1, alpha: 0.28, color: "#ffffff", yOff: 0.74 },
+      ];
+
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+
+      for (const wave of waves) {
+        ctx.save();
+        ctx.beginPath();
+        for (let x = 0; x <= w; x += 8) {
+          const env = Math.pow(Math.sin((x / w) * Math.PI), 0.75);
+          const y =
+            h * wave.yOff +
+            Math.sin(x * wave.freq + phase * wave.speed) * wave.amp * env +
+            Math.cos(x * wave.freq * 0.55 - phase * 0.85) * (wave.amp * 0.45) * env;
+          if (x === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.lineTo(w, h);
+        ctx.lineTo(0, h);
+        ctx.closePath();
+
+        const grad = ctx.createLinearGradient(0, h * 0.2, 0, h);
+        grad.addColorStop(0, wave.color);
+        grad.addColorStop(1, "transparent");
+        ctx.globalAlpha = wave.alpha * (0.65 + energy * 0.5);
+        ctx.fillStyle = grad;
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.restore();
+      raf = requestAnimationFrame(draw);
+    };
+
+    raf = requestAnimationFrame(draw);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", resize);
+    };
+  }, [visible, playing]);
+
+  return (
+    <motion.div
+      aria-hidden
+      initial={false}
+      animate={{ opacity: visible ? 1 : 0, y: visible ? 0 : 28 }}
+      transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+      className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] h-[55vh] blur-[26px]"
+    >
+      <canvas ref={canvasRef} className="size-full" />
+    </motion.div>
+  );
+}
 
 const getSavedImmMode = () => {
   try {
@@ -89,8 +195,9 @@ export function FullPlayer() {
           />
           <div className="fp-aurora left-[-10%] top-[-15%]" />
           <div className="fp-aurora bottom-[-20%] right-[-10%]" style={{ animationDelay: "-7s" }} />
+          <IdleWaves visible={idle} playing={s.playing} />
 
-          <div className="relative flex h-full flex-col px-8 py-5">
+          <div className="relative z-10 flex h-full flex-col px-8 py-5">
             {/* Top header bar — hides when idle */}
             <motion.div
               animate={{ opacity: chrome ? 1 : 0, y: chrome ? 0 : -8 }}

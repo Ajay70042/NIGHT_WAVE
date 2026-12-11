@@ -285,13 +285,13 @@ async def connect_user(payload: dict = Body(...)):
         # Probe library playlists or liked songs without hard failing on empty libraries
         probe_ok = False
         try:
-            test_client.get_library_playlists(limit=1)
+            await asyncio.to_thread(test_client.get_library_playlists, limit=1)
             probe_ok = True
             print("[NightWave] Library playlists probe: OK")
         except Exception as e1:
             print(f"[NightWave] Library playlists probe failed: {e1}")
             try:
-                test_client.get_liked_songs(limit=1)
+                await asyncio.to_thread(test_client.get_liked_songs, limit=1)
                 probe_ok = True
                 print("[NightWave] Liked songs probe: OK")
             except Exception as e2:

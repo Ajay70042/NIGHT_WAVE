@@ -24,8 +24,26 @@ fn window_toggle_maximize(window: tauri::Window) {
 }
 
 #[tauri::command]
+fn window_toggle_fullscreen(window: tauri::Window) {
+    if let Ok(is_fs) = window.is_fullscreen() {
+        let _ = window.set_fullscreen(!is_fs);
+    }
+}
+
+#[tauri::command]
 fn window_close(window: tauri::Window) {
+    let app = window.app_handle().clone();
+    if let Some(fl) = app.get_webview_window("floating-lyrics") {
+        let _ = fl.close();
+    }
+    let state = app.state::<BackendProcess>();
+    if let Ok(mut lock) = state.0.lock() {
+        if let Some(mut child) = lock.take() {
+            let _ = child.kill();
+        }
+    }
     let _ = window.close();
+    app.exit(0);
 }
 
 #[tauri::command]
@@ -184,6 +202,7 @@ pub fn run() {
             open_google_login,
             window_minimize,
             window_toggle_maximize,
+            window_toggle_fullscreen,
             window_close,
             window_start_dragging,
             open_floating_lyrics,
@@ -242,6 +261,7 @@ pub fn run() {
                             let _ = child.kill();
                         }
                     }
+                    window.app_handle().exit(0);
                 }
             }
         })

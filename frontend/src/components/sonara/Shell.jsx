@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { Link, useNavigate, useRouter, useRouterState } from "../../lib/router";
 import { albumOf, fmt, trackById, usePlayer } from "../../lib/music";
+import { matchesShortcut, useSettings } from "../../lib/settings";
 import { SearchBar } from "./Search";
 import { Cover, Visualizer } from "./ui";
 import { FullPlayer, useFull } from "./FullPlayer";
@@ -595,7 +596,21 @@ export function Shell({ children }) {
     } catch {}
 
     const onKey = (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
+      if (e.target?.closest?.("[data-shortcut-capture]")) return;
+      if (e.key === "F11") {
+        e.preventDefault();
+        const invoke = window.__TAURI_INTERNALS__?.invoke || window.__TAURI__?.core?.invoke;
+        if (invoke) {
+          invoke("window_toggle_fullscreen").catch(() => {});
+        } else if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen?.().catch(() => {});
+        } else {
+          document.exitFullscreen?.().catch(() => {});
+        }
+        return;
+      }
+      const sc = useSettings.getState().shortcuts;
+      if (matchesShortcut(e, sc.toggleSidebar)) {
         e.preventDefault();
         usePlayer.getState().toggleSidebar();
         return;
@@ -604,25 +619,22 @@ export function Shell({ children }) {
       const isTyping = tag === "input" || tag === "textarea" || tag === "select" || e.target?.isContentEditable;
       if (isTyping || e.altKey) return;
 
-      // Ctrl + Left/Right: Previous / Next track
-      if (e.ctrlKey || e.metaKey) {
-        if (e.key === "ArrowRight") {
-          e.preventDefault();
-          usePlayer.getState().next();
-        } else if (e.key === "ArrowLeft") {
-          e.preventDefault();
-          usePlayer.getState().prev();
-        }
+      if (matchesShortcut(e, sc.nextTrack)) {
+        e.preventDefault();
+        usePlayer.getState().next();
         return;
       }
-
-      // Space: Play / Pause; ArrowLeft / ArrowRight: Seek -5s / +5s
-      if (e.code === "Space" || e.key === " ") {
+      if (matchesShortcut(e, sc.prevTrack)) {
+        e.preventDefault();
+        usePlayer.getState().prev();
+        return;
+      }
+      if (matchesShortcut(e, sc.playPause)) {
         e.preventDefault();
         usePlayer.getState().toggle();
         return;
       }
-      if (e.key === "ArrowRight") {
+      if (matchesShortcut(e, sc.seekForward)) {
         e.preventDefault();
         const st = usePlayer.getState();
         const curT = trackById(st.currentId);
@@ -630,20 +642,25 @@ export function Shell({ children }) {
         st.seek(Math.min(dur, (st.exactTime || st.time || 0) + 5));
         return;
       }
-      if (e.key === "ArrowLeft") {
+      if (matchesShortcut(e, sc.seekBackward)) {
         e.preventDefault();
         const st = usePlayer.getState();
         st.seek(Math.max(0, (st.exactTime || st.time || 0) - 5));
         return;
       }
-
-      const key = e.key.toLowerCase();
-      if (key === "q" || key === "l") {
+      if (matchesShortcut(e, sc.toggleFloatingLyrics)) {
+        e.preventDefault();
+        useMini.getState().set(!useMini.getState().open);
+        return;
+      }
+      if (matchesShortcut(e, sc.toggleQueue)) {
         if (pathRef.current !== "/lyrics" && !useFull.getState().open) {
           e.preventDefault();
           usePlayer.getState().toggleQueue();
         }
-      } else if (key === "f") {
+        return;
+      }
+      if (matchesShortcut(e, sc.toggleFullscreen)) {
         e.preventDefault();
         if (pathRef.current === "/lyrics") {
           router.history.back();
