@@ -155,25 +155,32 @@ struct BackendProcess(Mutex<Option<Child>>);
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 fn find_backend_executable(app_handle: &tauri::AppHandle) -> Option<PathBuf> {
-    // 0. Check alongside current running executable (portable / standalone distribution)
+    // 0. Check alongside current running executable (portable / NSIS install)
     if let Ok(curr_exe) = std::env::current_exe() {
         if let Some(exe_dir) = curr_exe.parent() {
-            let p = exe_dir.join("nightwave-engine").join("nightwave-engine.exe");
-            if p.exists() {
-                return Some(p);
+            for rel in [
+                "nightwave-engine/nightwave-engine.exe",
+                "_up_/_up_/dist/nightwave-engine/nightwave-engine.exe",
+            ] {
+                let p = exe_dir.join(rel);
+                if p.exists() {
+                    return Some(p);
+                }
             }
         }
     }
 
-    // 1. Check resource directory (production bundle)
+    // 1. Check resource directory (Tauri production bundle)
     if let Ok(res_dir) = app_handle.path().resource_dir() {
-        let p = res_dir.join("dist").join("nightwave-engine").join("nightwave-engine.exe");
-        if p.exists() {
-            return Some(p);
-        }
-        let p2 = res_dir.join("nightwave-engine").join("nightwave-engine.exe");
-        if p2.exists() {
-            return Some(p2);
+        for rel in [
+            "_up_/_up_/dist/nightwave-engine/nightwave-engine.exe",
+            "dist/nightwave-engine/nightwave-engine.exe",
+            "nightwave-engine/nightwave-engine.exe",
+        ] {
+            let p = res_dir.join(rel);
+            if p.exists() {
+                return Some(p);
+            }
         }
     }
 
@@ -182,7 +189,6 @@ fn find_backend_executable(app_handle: &tauri::AppHandle) -> Option<PathBuf> {
         PathBuf::from("dist/nightwave-engine/nightwave-engine.exe"),
         PathBuf::from("../dist/nightwave-engine/nightwave-engine.exe"),
         PathBuf::from("../../dist/nightwave-engine/nightwave-engine.exe"),
-        PathBuf::from("C:/Users/ajayb/Documents/Music_app/dist/nightwave-engine/nightwave-engine.exe"),
     ];
 
     for c in &candidates {
