@@ -5,7 +5,7 @@
 **A fast, cinematic Windows desktop music player powered by YouTube Music.**
 
 [![Download for Windows](https://img.shields.io/badge/Download_for_Windows-Murgichor_Setup.exe-7c3aed?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Ajay70042/NIGHT_WAVE/releases/latest/download/Murgichor_Setup.exe)
-[![Version](https://img.shields.io/badge/Version-1.0.0-18181b?style=for-the-badge)](https://github.com/Ajay70042/NIGHT_WAVE/releases/latest)
+[![Version](https://img.shields.io/badge/Version-2.0.2-18181b?style=for-the-badge)](https://github.com/Ajay70042/NIGHT_WAVE/releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-Windows_10_%2F_11_(x64)-18181b?style=for-the-badge)](https://github.com/Ajay70042/NIGHT_WAVE/releases/latest)
 
 </div>
