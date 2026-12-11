@@ -23,25 +23,30 @@
 
 ## Features
 
+- **System-Wide Floating Lyrics (`F`)** — Transparent, always-on-top desktop lyrics window that stays visible over any app (browser, games, PDFs, or desktop) with smooth vertical scrolling, **S / M / L** sizes, and customizable colors (**Rainbow**, presets, or **Custom** color picker in Settings).
+- **YouTube Music Speed Dial & Beat-Synced Hero** — Personalized **Speed dial** right on the Home screen alongside a live beat-reactive dancing character in the hero player.
 - **Two-Way YouTube Music Sync** — Your playlists, liked songs, and listening history stay in sync between your phone and desktop. Liking songs, playing tracks, or creating playlists in Murgichor updates your YouTube Music account automatically.
-- **1-Click Google Sign-In** — Sign in directly inside an isolated login window; switch or disconnect accounts anytime.
-- **Full Screen & Synced Lyrics Modes** — Centered artwork with soothing ambient background lighting, millisecond-synced lyrics with tap-to-seek, and auto-hiding controls when idle.
+- **1-Click Google Sign-In** — Sign in directly inside an isolated incognito login window; switch or disconnect accounts anytime.
+- **Full Screen & Synced Lyrics Modes** — Centered artwork with blurry beat-synced ambient waves when idle, bold active lyrics with blurred surrounding lines, tap-to-seek, and auto-hiding controls.
+- **Customizable Keyboard Shortcuts** — Rebind playback, navigation, Floating Lyrics, and Full Screen shortcuts anytime in **Profile & Settings**.
 - **Smart YouTube Music Radio Queue** — Automatically queues related tracks without repeating recently played songs, with a floating glass Up Next panel and drag-to-reorder.
-- **Moods & Genres Discovery** — Browse real YouTube Music moods, genres, and charts.
-- **Fast Search & History** — Instant YouTube Music search with saved recent search history.
-- **Smooth 90–120 Hz UI** — GPU-composited animations and frameless single-line titlebar.
+- **Fast Search, Moods & History** — Instant YouTube Music search with saved recent search history, moods, genres, and charts.
 
 ---
 
 ## Keyboard Shortcuts
+
+*(All playback & navigation shortcuts are customizable in **Profile & Settings → Keyboard Shortcuts**.)*
 
 | Shortcut | Action |
 | :--- | :--- |
 | `Space` | Play / Pause |
 | `Right` / `Left` | Seek forward / backward 5 seconds |
 | `Ctrl + Right` / `Ctrl + Left` | Next / Previous track |
-| `F` | Toggle Full Screen / Lyrics (remembers last mode) |
-| `L` or `Q` | Toggle Queue |
+| `F` | Toggle System-Wide Floating Lyrics |
+| `M` | Toggle Full Screen / Lyrics (remembers last mode) |
+| `F11` | Toggle Window Fullscreen |
+| `Q` | Toggle Queue |
 | `K` or `Ctrl + K` | Focus Search |
 | `Ctrl + B` | Toggle Sidebar |
 | `Esc` | Close Full Screen / Lyrics |
