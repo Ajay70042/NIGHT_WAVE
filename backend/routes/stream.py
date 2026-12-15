@@ -91,11 +91,13 @@ def _extract_sync(video_id: str) -> dict:
 
     stream_url = None
     ext = "m4a"
+    fmt_headers = {}
     if audio_formats:
         # Prefer m4a/mp4 or webm audio-only at highest bitrate
         chosen = max(audio_formats, key=lambda f: (f.get("abr") or 0, f.get("tbr") or 0))
         stream_url = chosen.get("url")
         ext = chosen.get("ext", "m4a")
+        fmt_headers = chosen.get("http_headers") or {}
     elif info.get("url"):
         stream_url = info.get("url")
         ext = info.get("ext", "m4a")
@@ -111,7 +113,7 @@ def _extract_sync(video_id: str) -> dict:
     }
     return {
         "url": stream_url,
-        "headers": info.get("http_headers", {}),
+        "headers": fmt_headers or info.get("http_headers", {}),
         "mimeType": mime_map.get(ext, "audio/mp4"),
         "duration": float(info.get("duration") or 0.0),
         "ext": ext,
@@ -167,11 +169,34 @@ async def stream_info(id: str = Query(..., min_length=5)):
     return {**data, "cached": False}
 
 
+_CHUNK_SIZE = 512 * 1024  # 512 KB bounded chunks (googlevideo rejects open-ended Range: bytes=0-)
+
+
+def _parse_range(range_header: str | None) -> tuple[int, int | None]:
+    if not range_header or not range_header.lower().startswith("bytes="):
+        return 0, None
+    spec = range_header[6:].split(",")[0].strip()
+    if "-" not in spec:
+        return 0, None
+    start_s, end_s = spec.split("-", 1)
+    start = int(start_s) if start_s.strip().isdigit() else 0
+    end = int(end_s) if end_s.strip().isdigit() else None
+    return start, end
+
+
+def _parse_total_from_cr(cr: str | None) -> int | None:
+    if not cr or "/" not in cr:
+        return None
+    tot_s = cr.rsplit("/", 1)[-1].strip()
+    return int(tot_s) if tot_s.isdigit() else None
+
+
 @router.api_route("/stream/audio", methods=["GET", "HEAD"])
 async def stream_audio_bytes(request: Request, id: str = Query(..., min_length=5)):
     """
     Streams audio bytes directly to the browser with HTTP 206 Partial Content support.
-    Supports both GET and HEAD requests for native HTML5 <audio> streaming.
+    Uses bounded Range chunks against googlevideo.com so open-ended browser requests
+    (Range: bytes=0-) never hit 403 Forbidden.
     """
     data = await _resolve(id)
     stream_url = data.get("url")
@@ -179,21 +204,26 @@ async def stream_audio_bytes(request: Request, id: str = Query(..., min_length=5
         raise HTTPException(status_code=404, detail="Audio stream not found")
 
     client = get_http_client()
-    upstream_headers = dict(data.get("headers") or {})
+    base_headers = dict(data.get("headers") or {})
     range_header = request.headers.get("range")
-    if range_header:
-        upstream_headers["Range"] = range_header
+    req_start, req_end = _parse_range(range_header)
+
+    first_end = req_end if (req_end is not None and req_end - req_start < _CHUNK_SIZE) else (req_start + _CHUNK_SIZE - 1)
+
+    async def _open_chunk(url: str, hdrs: dict, s: int, e: int):
+        h = dict(hdrs)
+        h["Range"] = f"bytes={s}-{e}"
+        req = client.build_request("GET", url, headers=h)
+        return await client.send(req, stream=True)
 
     try:
-        req = client.build_request("GET", stream_url, headers=upstream_headers)
-        res = await client.send(req, stream=True)
-    except Exception as e:
-        # Retry with fresh extraction if connection error occurred
+        res = await _open_chunk(stream_url, base_headers, req_start, first_end)
+    except Exception:
         invalidate_stream(id)
         data = await _resolve(id)
         stream_url = data.get("url")
-        req = client.build_request("GET", stream_url, headers=upstream_headers)
-        res = await client.send(req, stream=True)
+        base_headers = dict(data.get("headers") or {})
+        res = await _open_chunk(stream_url, base_headers, req_start, first_end)
 
     # If cached URL expired or upstream returned error (e.g. 403 Forbidden from expired Google CDN token)
     if res.status_code in (403, 404, 410) or res.status_code >= 500:
@@ -202,22 +232,33 @@ async def stream_audio_bytes(request: Request, id: str = Query(..., min_length=5
         try:
             data = await _resolve(id)
             stream_url = data.get("url")
-            upstream_headers = dict(data.get("headers") or {})
-            if range_header:
-                upstream_headers["Range"] = range_header
-            req = client.build_request("GET", stream_url, headers=upstream_headers)
-            res = await client.send(req, stream=True)
+            base_headers = dict(data.get("headers") or {})
+            res = await _open_chunk(stream_url, base_headers, req_start, first_end)
         except Exception as retry_err:
             raise HTTPException(status_code=502, detail=f"Stream retry failed: {retry_err}")
+
+    if res.status_code >= 400:
+        code = res.status_code
+        await res.aclose()
+        raise HTTPException(status_code=code, detail=f"Upstream audio returned {code}")
+
+    total_size = _parse_total_from_cr(res.headers.get("content-range"))
+    if total_size is None:
+        cl = res.headers.get("content-length")
+        if cl and cl.isdigit():
+            total_size = req_start + int(cl)
+
+    final_end = (total_size - 1) if total_size else (req_end if req_end is not None else first_end)
+    if req_end is not None and total_size is not None:
+        final_end = min(req_end, total_size - 1)
 
     resp_headers = {
         "Accept-Ranges": "bytes",
         "Cache-Control": "public, max-age=3600",
     }
-    if "content-range" in res.headers:
-        resp_headers["Content-Range"] = res.headers["content-range"]
-    if "content-length" in res.headers:
-        resp_headers["Content-Length"] = res.headers["content-length"]
+    if total_size is not None:
+        resp_headers["Content-Range"] = f"bytes {req_start}-{final_end}/{total_size}"
+        resp_headers["Content-Length"] = str(final_end - req_start + 1)
 
     raw_ct = res.headers.get("content-type") or data.get("mimeType", "audio/mp4")
     if "mp4" in raw_ct.lower():
@@ -230,23 +271,38 @@ async def stream_audio_bytes(request: Request, id: str = Query(..., min_length=5
         audio_ct = "audio/mp4"
 
     resp_headers["Content-Type"] = audio_ct
+    out_status = 206 if range_header else 200
 
     # If client just requested HEAD (e.g. browser probe before playback)
     if request.method == "HEAD":
         await res.aclose()
-        return Response(status_code=res.status_code, headers=resp_headers)
+        return Response(status_code=out_status, headers=resp_headers)
 
     async def stream_generator():
+        cur_res = res
+        cur_pos = req_start
         try:
-            # Single continuous stream loop (never break/restart aiter_bytes)
-            async for chunk in res.aiter_bytes(chunk_size=65536):
-                yield chunk
+            while cur_res is not None:
+                async for chunk in cur_res.aiter_bytes(chunk_size=65536):
+                    cur_pos += len(chunk)
+                    yield chunk
+                await cur_res.aclose()
+                cur_res = None
+
+                if total_size is not None and cur_pos <= final_end:
+                    next_end = min(cur_pos + _CHUNK_SIZE - 1, final_end)
+                    cur_res = await _open_chunk(stream_url, base_headers, cur_pos, next_end)
+                    if cur_res.status_code >= 400:
+                        await cur_res.aclose()
+                        cur_res = None
+                        break
         finally:
-            await res.aclose()
+            if cur_res is not None:
+                await cur_res.aclose()
 
     return StreamingResponse(
         stream_generator(),
-        status_code=res.status_code,
+        status_code=out_status,
         headers=resp_headers,
         media_type=audio_ct,
     )

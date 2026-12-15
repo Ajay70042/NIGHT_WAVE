@@ -48,10 +48,17 @@ export function ensureBeatAnalyser(audioEl, getPlayerState) {
     }
 
     if (_ctx.state === "suspended") {
-      _ctx.resume().catch(() => {});
-    }
-
-    if (!_sourceConnected) {
+      _ctx.resume().then(() => {
+        if (_ctx && _ctx.state === "running" && !_sourceConnected) {
+          try {
+            const src = _ctx.createMediaElementSource(audioEl);
+            src.connect(_analyser);
+            _analyser.connect(_ctx.destination);
+            _sourceConnected = true;
+          } catch {}
+        }
+      }).catch(() => {});
+    } else if (_ctx.state === "running" && !_sourceConnected) {
       const src = _ctx.createMediaElementSource(audioEl);
       src.connect(_analyser);
       _analyser.connect(_ctx.destination);
