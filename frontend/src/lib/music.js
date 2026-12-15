@@ -300,6 +300,7 @@ export const usePlayer = create((set, get) => ({
         if (streamSrc) {
           if (globalAudio.src !== streamSrc) {
             globalAudio.src = streamSrc;
+            globalAudio.currentTime = 0;
             globalAudio.load();
           }
           globalAudio.volume = s.muted ? 0 : s.volume;

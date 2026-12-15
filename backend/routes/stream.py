@@ -93,8 +93,11 @@ def _extract_sync(video_id: str) -> dict:
     ext = "m4a"
     fmt_headers = {}
     if audio_formats:
-        # Prefer m4a/mp4 or webm audio-only at highest bitrate
-        chosen = max(audio_formats, key=lambda f: (f.get("abr") or 0, f.get("tbr") or 0))
+        # Prefer m4a (AAC in MP4 - native Windows/WebView2 support + fast seeking) at highest bitrate
+        chosen = max(
+            audio_formats,
+            key=lambda f: (1 if f.get("ext") == "m4a" else 0, f.get("abr") or 0, f.get("tbr") or 0),
+        )
         stream_url = chosen.get("url")
         ext = chosen.get("ext", "m4a")
         fmt_headers = chosen.get("http_headers") or {}
@@ -281,6 +284,8 @@ async def stream_audio_bytes(request: Request, id: str = Query(..., min_length=5
     async def stream_generator():
         cur_res = res
         cur_pos = req_start
+        cur_url = stream_url
+        cur_headers = base_headers
         try:
             while cur_res is not None:
                 async for chunk in cur_res.aiter_bytes(chunk_size=65536):
@@ -291,11 +296,18 @@ async def stream_audio_bytes(request: Request, id: str = Query(..., min_length=5
 
                 if total_size is not None and cur_pos <= final_end:
                     next_end = min(cur_pos + _CHUNK_SIZE - 1, final_end)
-                    cur_res = await _open_chunk(stream_url, base_headers, cur_pos, next_end)
+                    cur_res = await _open_chunk(cur_url, cur_headers, cur_pos, next_end)
                     if cur_res.status_code >= 400:
                         await cur_res.aclose()
-                        cur_res = None
-                        break
+                        invalidate_stream(id)
+                        fresh = await _resolve(id)
+                        cur_url = fresh.get("url") or cur_url
+                        cur_headers = dict(fresh.get("headers") or cur_headers)
+                        cur_res = await _open_chunk(cur_url, cur_headers, cur_pos, next_end)
+                        if cur_res.status_code >= 400:
+                            await cur_res.aclose()
+                            cur_res = None
+                            break
         finally:
             if cur_res is not None:
                 await cur_res.aclose()
