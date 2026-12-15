@@ -50,14 +50,13 @@ _thread_local = threading.local()
 def _get_thread_ydl() -> yt_dlp.YoutubeDL:
     if not hasattr(_thread_local, "ydl"):
         opts = dict(_ydl_opts_base)
-        opts["extractor_args"] = {"youtube": {"player_client": ["android"]}}
         _thread_local.ydl = yt_dlp.YoutubeDL(opts)
     return _thread_local.ydl
 
 def _get_thread_ydl_fallback() -> yt_dlp.YoutubeDL:
     if not hasattr(_thread_local, "ydl_fb"):
         fb_opts = dict(_ydl_opts_base)
-        fb_opts["extractor_args"] = {"youtube": {"player_client": ["web"]}}
+        fb_opts["extractor_args"] = {"youtube": {"player_client": ["android", "tv"]}}
         _thread_local.ydl_fb = yt_dlp.YoutubeDL(fb_opts)
     return _thread_local.ydl_fb
 
@@ -79,7 +78,13 @@ def _extract_sync(video_id: str) -> dict:
         raise HTTPException(status_code=502, detail="No track info extracted")
 
     formats = info.get("formats", [])
-    audio_formats = [
+    audio_only = [
+        f for f in formats
+        if f.get("url")
+        and f.get("acodec") not in (None, "none")
+        and f.get("vcodec") in (None, "none")
+    ]
+    audio_formats = audio_only or [
         f for f in formats
         if f.get("url") and f.get("acodec") not in (None, "none")
     ]
@@ -87,7 +92,7 @@ def _extract_sync(video_id: str) -> dict:
     stream_url = None
     ext = "m4a"
     if audio_formats:
-        # Choose highest bitrate available without restricting to m4a
+        # Prefer m4a/mp4 or webm audio-only at highest bitrate
         chosen = max(audio_formats, key=lambda f: (f.get("abr") or 0, f.get("tbr") or 0))
         stream_url = chosen.get("url")
         ext = chosen.get("ext", "m4a")

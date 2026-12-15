@@ -293,7 +293,7 @@ export const usePlayer = create((set, get) => ({
       }
       try {
         let streamSrc = "";
-        if (!String(targetId).startsWith("t") || targetTrack.raw) {
+        if (!/^t\d+$/.test(String(targetId)) || targetTrack.raw) {
           streamSrc = getAudioStreamUrl(targetTrack.id);
         }
 
