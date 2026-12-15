@@ -340,13 +340,16 @@ export const usePlayer = create((set, get) => ({
     if (targetTrack) {
       fetchLyrics(targetTrack.title, targetTrack.artist, targetTrack.duration, targetTrack.id)
         .then((data) => {
+          if (get().currentId !== targetTrack.id) return;
           if (data && data.lines && data.lines.length > 0) {
             set({ currentLyrics: { synced: Boolean(data.synced), lines: data.lines } });
           } else {
             set({ currentLyrics: null });
           }
         })
-        .catch(() => set({ currentLyrics: null }));
+        .catch(() => {
+          if (get().currentId === targetTrack.id) set({ currentLyrics: null });
+        });
 
       // MediaSession update
       if (typeof navigator !== "undefined" && "mediaSession" in navigator) {

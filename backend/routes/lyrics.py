@@ -167,8 +167,50 @@ def _auto_sync_plain_lyrics(plain_text: str, duration: float = 180.0) -> list[di
     return result
 
 
-async def _fetch_lrclib(client: httpx.AsyncClient, variations: list[tuple[str, str]], duration: int) -> dict | None:
+def _norm_tokens(s: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9\u0900-\u097f]+", (s or "").lower()))
+
+
+def _is_good_match(
+    cand_title: str,
+    cand_artist: str,
+    cand_dur: float,
+    target_title: str,
+    target_artist: str,
+    target_dur: int,
+) -> bool:
+    t_toks = _norm_tokens(target_title)
+    c_toks = _norm_tokens(cand_title)
+    if t_toks and c_toks:
+        overlap = len(t_toks & c_toks) / len(t_toks)
+        if overlap < 0.5:
+            return False
+
+    if target_dur > 0 and cand_dur > 0:
+        if abs(cand_dur - target_dur) > 25:
+            return False
+
+    a_toks = _norm_tokens(target_artist)
+    ca_toks = _norm_tokens(cand_artist)
+    if a_toks and ca_toks and not (a_toks & ca_toks):
+        # Allow if artist is a generic label/channel (e.g. T-Series) AND duration is very close
+        if target_dur > 0 and cand_dur > 0 and abs(cand_dur - target_dur) <= 8:
+            return True
+        return False
+
+    return True
+
+
+async def _fetch_lrclib(
+    client: httpx.AsyncClient,
+    variations: list[tuple[str, str]],
+    duration: int,
+    orig_title: str = "",
+    orig_artist: str = "",
+) -> dict | None:
     """Query LRCLIB with candidate variations."""
+    ref_title = variations[0][0] if variations else orig_title
+    ref_artist = orig_artist or (variations[0][1] if variations else "")
     for t, a in variations:
         try:
             # 1. Exact get
@@ -181,14 +223,22 @@ async def _fetch_lrclib(client: httpx.AsyncClient, variations: list[tuple[str, s
             r = await client.get(f"{LRCLIB_BASE}/get", params=params, timeout=5)
             if r.status_code == 200:
                 data = r.json()
-                synced_lrc = data.get("syncedLyrics") or ""
-                if synced_lrc:
-                    parsed = _parse_lrc(synced_lrc)
-                    if parsed:
-                        return {"synced": True, "lines": parsed, "provider": "lrclib"}
-                plain = data.get("plainLyrics") or ""
-                if plain:
-                    return {"synced": False, "plain": plain, "provider": "lrclib"}
+                if _is_good_match(
+                    data.get("trackName") or t,
+                    data.get("artistName") or a,
+                    data.get("duration") or 0,
+                    ref_title,
+                    ref_artist,
+                    duration,
+                ):
+                    synced_lrc = data.get("syncedLyrics") or ""
+                    if synced_lrc:
+                        parsed = _parse_lrc(synced_lrc)
+                        if parsed:
+                            return {"synced": True, "lines": parsed, "provider": "lrclib"}
+                    plain = data.get("plainLyrics") or ""
+                    if plain:
+                        return {"synced": False, "plain": plain, "provider": "lrclib"}
 
             # 2. Search fallback
             q = f"{t} {a}".strip()
@@ -196,10 +246,22 @@ async def _fetch_lrclib(client: httpx.AsyncClient, variations: list[tuple[str, s
             if r_search.status_code == 200:
                 results = r_search.json()
                 if isinstance(results, list) and results:
-                    # Pick closest duration or first
-                    best = results[0]
+                    matched = [
+                        x for x in results[:8]
+                        if _is_good_match(
+                            x.get("trackName") or "",
+                            x.get("artistName") or "",
+                            x.get("duration") or 0,
+                            ref_title,
+                            ref_artist,
+                            duration,
+                        )
+                    ]
+                    if not matched:
+                        continue
+                    best = matched[0]
                     if duration > 0:
-                        best = min(results[:5], key=lambda x: abs((x.get("duration") or 0) - duration))
+                        best = min(matched, key=lambda x: abs((x.get("duration") or 0) - duration))
                     synced_lrc = best.get("syncedLyrics") or ""
                     if synced_lrc:
                         parsed = _parse_lrc(synced_lrc)
@@ -213,36 +275,50 @@ async def _fetch_lrclib(client: httpx.AsyncClient, variations: list[tuple[str, s
     return None
 
 
-async def _fetch_netease(client: httpx.AsyncClient, variations: list[tuple[str, str]]) -> dict | None:
+async def _fetch_netease(
+    client: httpx.AsyncClient,
+    variations: list[tuple[str, str]],
+    duration: int = 0,
+    orig_title: str = "",
+    orig_artist: str = "",
+) -> dict | None:
     """Query NetEase Cloud Music for synchronized LRC lyrics."""
+    ref_title = variations[0][0] if variations else orig_title
+    ref_artist = orig_artist or (variations[0][1] if variations else "")
     for t, a in variations:
         try:
             query = f"{t} {a}".strip()
             r = await client.post(
                 NETEASE_SEARCH_URL,
-                data={"s": query, "type": 1, "limit": 3, "offset": 0},
+                data={"s": query, "type": 1, "limit": 5, "offset": 0},
                 headers=DEFAULT_HEADERS,
                 timeout=5,
             )
             if r.status_code == 200:
                 data = r.json()
                 songs = data.get("result", {}).get("songs", [])
-                if songs:
-                    song_id = songs[0].get("id")
-                    if song_id:
-                        r_lyric = await client.get(
-                            NETEASE_LYRIC_URL,
-                            params={"os": "pc", "id": song_id, "lv": -1, "kv": -1, "tv": -1},
-                            headers=DEFAULT_HEADERS,
-                            timeout=5,
-                        )
-                        if r_lyric.status_code == 200:
-                            lyric_data = r_lyric.json()
-                            lrc_str = lyric_data.get("lrc", {}).get("lyric", "")
-                            if lrc_str:
-                                parsed = _parse_lrc(lrc_str)
-                                if parsed:
-                                    return {"synced": True, "lines": parsed, "provider": "netease"}
+                for song in songs[:5]:
+                    s_name = song.get("name", "")
+                    s_artists = " ".join(ar.get("name", "") for ar in (song.get("ar") or song.get("artists") or []))
+                    s_dur = (song.get("dt") or song.get("duration") or 0) / 1000.0
+                    if not _is_good_match(s_name, s_artists, s_dur, ref_title, ref_artist, duration):
+                        continue
+                    song_id = song.get("id")
+                    if not song_id:
+                        continue
+                    r_lyric = await client.get(
+                        NETEASE_LYRIC_URL,
+                        params={"os": "pc", "id": song_id, "lv": -1, "kv": -1, "tv": -1},
+                        headers=DEFAULT_HEADERS,
+                        timeout=5,
+                    )
+                    if r_lyric.status_code == 200:
+                        lyric_data = r_lyric.json()
+                        lrc_str = lyric_data.get("lrc", {}).get("lyric", "")
+                        if lrc_str:
+                            parsed = _parse_lrc(lrc_str)
+                            if parsed:
+                                return {"synced": True, "lines": parsed, "provider": "netease"}
         except Exception:
             continue
     return None
@@ -379,13 +455,13 @@ async def lyrics(
 
     async with httpx.AsyncClient(timeout=8) as client:
         # 1. Try LRCLIB for complete studio synchronized LRC
-        lrclib_res = await _fetch_lrclib(client, variations, duration)
+        lrclib_res = await _fetch_lrclib(client, variations, duration, title, artist)
         if lrclib_res and lrclib_res.get("synced") and lrclib_res.get("lines"):
             set_lyrics(cache_key, lrclib_res)
             return lrclib_res
 
         # 2. Try NetEase Cloud Music for complete studio synchronized LRC
-        netease_res = await _fetch_netease(client, variations)
+        netease_res = await _fetch_netease(client, variations, duration, title, artist)
         if netease_res and netease_res.get("synced") and netease_res.get("lines"):
             set_lyrics(cache_key, netease_res)
             return netease_res
